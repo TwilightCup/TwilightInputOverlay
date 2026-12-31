@@ -5,6 +5,7 @@
 - **Release Date**: *Unreleased*
 - **Highlights**: Placeholder
 - **Details**:
+  - Added a **Reverse Raining Keys** option on the Raining Keys settings page: when enabled, bars originate from the bottom row of the key layout and scroll downward below the keys instead of rising above the top row.
 - **Contributors**: Placeholder
 
 ## 1.3.0

@@ -4,25 +4,30 @@ using UnityEngine;
 namespace TwilightInputOverlay
 {
     /// <summary>
-    /// "Raining Keys": when a key of the first HUD row (<see cref="SettingsModel.Rows"/>[0],
-    /// the visually top row) is pressed, a bar (rectangle) appears above that key. While
-    /// the key is held, the bar's top edge extends upward at the flow speed; after release
-    /// the whole bar keeps translating upward at the same speed until its bottom passes the
-    /// top edge of the region, then it disappears. Pressing again during the release
-    /// animation spawns another bar that animates independently, so several bars can be
-    /// visible at once.
+    /// "Raining Keys": by default, when a key of the first HUD row
+    /// (<see cref="SettingsModel.Rows"/>[0], the visually top row) is pressed, a bar
+    /// (rectangle) appears above that key and scrolls upward. When
+    /// <see cref="SettingsModel.RainingReverse"/> is enabled, the effect applies to the
+    /// last HUD row (<c>Rows[Rows.Count - 1]</c>, the visually bottom row) instead and
+    /// bars appear below that key and scroll downward. While the key is held, the bar's
+    /// leading edge extends at the flow speed; after release the whole bar keeps
+    /// translating in the same direction until it leaves the region, then it disappears.
+    /// Pressing again during the release animation spawns another bar that animates
+    /// independently, so several bars can be visible at once.
     /// <para>
-    /// Bars are clipped to a rectangular region whose width is the first row's total width,
-    /// whose height is <see cref="SettingsModel.RainingHeight"/> and whose bottom edge sits
-    /// <see cref="SettingsModel.RainingGap"/> above the key tops; the region itself is not
-    /// drawn. A held bar's bottom edge is pinned at the region's bottom edge (so the gap
-    /// never clips the bottom rounded end cap away — with gap 0 it coincides with the key
-    /// tops); the clip only ever straight-cuts a bar that extends past the region's top.
+    /// Bars are clipped to a rectangular region whose width is the active row's total
+    /// width, whose height is <see cref="SettingsModel.RainingHeight"/> and whose anchor
+    /// edge sits <see cref="SettingsModel.RainingGap"/> away from the row (above the
+    /// first row in normal mode, below the last row in reverse mode); the region itself
+    /// is not drawn. A held bar's anchor edge is pinned at the region's anchor edge (so
+    /// the gap never clips that rounded end cap away — with gap 0 it coincides with the
+    /// key edge); the clip only ever straight-cuts a bar that extends past the region's
+    /// far edge.
     /// A width-1 dual key spawns one bar per half (each listening to its own keybind),
     /// like the per-half pressed style of the HUD keys; a configured fixed width is split in
     /// two, so each half bar is half the width and the two halves stay adjacent with their
     /// seam at the key's centre. A single bar's width defaults to the width of the key it
-    /// rises from; a fixed width can be configured instead.
+    /// originates from; a fixed width can be configured instead.
     /// Bars are plain rectangles by default, or rounded rectangles when
     /// <see cref="SettingsModel.RainingRadius"/> &gt; 0. All Raining Keys values are
     /// HUD-space and scale with <see cref="SettingsModel.Scale"/>.
@@ -36,16 +41,17 @@ namespace TwilightInputOverlay
     public class RainingKeysOverlay : MonoBehaviour
     {
         /// <summary>
-        /// One active bar. Screen/GUI Y grows downward, so "up" is smaller Y.
-        /// While <see cref="Held"/> the bottom edge is pinned at the region's bottom edge
-        /// (<see cref="SettingsModel.RainingGap"/> above the key tops) and only the top
-        /// extends; once the key is released the whole bar translates upward.
+        /// One active bar. Screen/GUI Y grows downward, so "up" is smaller Y and "down"
+        /// is larger Y. While <see cref="Held"/> the anchor edge stays pinned at the
+        /// region's anchor edge (<see cref="SettingsModel.RainingGap"/> from the active
+        /// row) and only the leading edge extends; once the key is released the whole
+        /// bar translates in the scroll direction.
         /// </summary>
         private sealed class Bar
         {
             public float TopY;    // screen Y of the top edge
             public float BottomY; // screen Y of the bottom edge
-            public bool Held;     // true while the key is held (top extends)
+            public bool Held;     // true while the key is held (leading edge extends)
         }
 
         /// <summary>
@@ -64,6 +70,7 @@ namespace TwilightInputOverlay
         private const int MaxBarsPerSlot = 32;
 
         private Dictionary<int, Rain> _rains = new Dictionary<int, Rain>();
+        private bool _wasReverse;
 
         // ── Debug logging (SettingsModel.DebugInfo) ───────────────────────
         // When on, per-second stats are logged to the BepInEx log: concurrent
@@ -107,32 +114,53 @@ namespace TwilightInputOverlay
                 _wasDebug = true;
                 _debugLastMem = System.GC.GetTotalMemory(false);
                 Plugin.Logger.LogInfo(string.Format(
-                    "[RainingKeys] debug logging enabled: enabled={0} height={1} gap={2} speed={3} width={4} radius={5} scale={6}",
-                    s.RainingEnabled, s.RainingHeight, s.RainingGap, s.RainingSpeed, s.RainingWidth, s.RainingRadius, s.Scale));
+                    "[RainingKeys] debug logging enabled: enabled={0} reverse={1} height={2} gap={3} speed={4} width={5} radius={6} scale={7}",
+                    s.RainingEnabled, s.RainingReverse, s.RainingHeight, s.RainingGap, s.RainingSpeed, s.RainingWidth, s.RainingRadius, s.Scale));
             }
 
+            bool reverse = s.RainingReverse;
             float speed = Mathf.Max(0f, s.RainingSpeed * s.Scale);
             if (!s.RainingEnabled || !s.ShowHud || s.Rows == null || s.Rows.Count == 0 || speed <= 0f)
             {
                 _rains.Clear();
+                _wasReverse = reverse;
                 return;
+            }
+
+            // Drop in-flight bars when the scroll direction flips so old bars
+            // do not drift across the keys into the new region.
+            if (reverse != _wasReverse)
+            {
+                _rains.Clear();
+                _wasReverse = reverse;
             }
 
             // Same layout math as InputHud.OnGUI: keep in sync.
             float cell = Mathf.Max(8f, 56f * s.Scale);
             float spacing = Mathf.Max(0f, s.Spacing * s.Scale);
             float blockHeight = s.Rows.Count * cell + (s.Rows.Count - 1) * spacing;
-            float rowY = Screen.height - s.OffsetY - blockHeight;
+            float blockTop = Screen.height - s.OffsetY - blockHeight;
+            float blockBottom = Screen.height - s.OffsetY;
 
             float regionHeightPx = Mathf.Max(1f, s.RainingHeight * s.Scale);
             float gapPx = Mathf.Max(0f, s.RainingGap * s.Scale);
-            float regionBottom = rowY - gapPx;
-            float regionTop = regionBottom - regionHeightPx;
+            float regionTop;
+            float regionBottom;
+            if (reverse)
+            {
+                regionTop = blockBottom + gapPx;
+                regionBottom = regionTop + regionHeightPx;
+            }
+            else
+            {
+                regionBottom = blockTop - gapPx;
+                regionTop = regionBottom - regionHeightPx;
+            }
             float dt = Time.deltaTime;
             if (dt <= 0f) dt = Time.unscaledDeltaTime;
             if (dt <= 0f) dt = 1f / 60f;
 
-            var row = s.Rows[0];
+            var row = reverse ? s.Rows[s.Rows.Count - 1] : s.Rows[0];
             var next = new Dictionary<int, Rain>();
             for (int i = 0; i < row.Keys.Count; i++)
             {
@@ -141,12 +169,12 @@ namespace TwilightInputOverlay
 
                 if (e.Width == 1 && e.Dual)
                 {
-                    Advance(next, SlotOf(e, 0), InputState.IsHeld(e.Key1), regionBottom, regionTop, speed, dt);
-                    Advance(next, SlotOf(e, 1), InputState.IsHeld(e.Key2), regionBottom, regionTop, speed, dt);
+                    Advance(next, SlotOf(e, 0), InputState.IsHeld(e.Key1), regionBottom, regionTop, speed, dt, reverse);
+                    Advance(next, SlotOf(e, 1), InputState.IsHeld(e.Key2), regionBottom, regionTop, speed, dt, reverse);
                 }
                 else
                 {
-                    Advance(next, SlotOf(e, -1), InputState.IsHeld(e.Key1), regionBottom, regionTop, speed, dt);
+                    Advance(next, SlotOf(e, -1), InputState.IsHeld(e.Key1), regionBottom, regionTop, speed, dt, reverse);
                 }
             }
             _rains = next;
@@ -205,20 +233,22 @@ namespace TwilightInputOverlay
         }
 
         private void Advance(Dictionary<int, Rain> next, int slot, bool pressed,
-            float regionBottom, float regionTop, float speed, float dt)
+            float regionBottom, float regionTop, float speed, float dt, bool reverse)
         {
             Rain rain;
             if (!_rains.TryGetValue(slot, out rain))
                 rain = new Rain();
 
-            // Rising edge: a new bar appears with height 0 at the region's bottom edge
-            // (RainingGap above the key tops). Its bottom stays pinned there while held,
-            // so the bottom rounded end cap is never clipped away by the region.
+            // Rising edge: a new bar appears with height 0 at the region's anchor edge
+            // (regionBottom above the top row in normal mode, or regionTop below the
+            // bottom row in reverse mode). That anchor edge stays pinned while held so
+            // its rounded end cap is never clipped away by the region.
             if (pressed && !rain.WasPressed)
             {
                 if (rain.Bars.Count >= MaxBarsPerSlot)
                     rain.Bars.RemoveAt(0);
-                rain.Bars.Add(new Bar { TopY = regionBottom, BottomY = regionBottom, Held = true });
+                float anchor = reverse ? regionTop : regionBottom;
+                rain.Bars.Add(new Bar { TopY = anchor, BottomY = anchor, Held = true });
             }
             rain.WasPressed = pressed;
 
@@ -227,25 +257,27 @@ namespace TwilightInputOverlay
             {
                 if (bar.Held && pressed)
                 {
-                    // While held the top extends upward, but never past the
-                    // region's top edge: the region clip hides anything beyond
-                    // it anyway, and stopping there keeps the bar's height
-                    // bounded (a held bar is never removed, so an unclamped
-                    // top would grow without limit and re-bake a larger and
-                    // larger rounded-rect texture every frame, eventually
-                    // crashing the game).
-                    bar.TopY = Mathf.Max(regionTop, bar.TopY - speed * dt);
+                    // While held the leading edge extends across the region, but
+                    // never past its far edge: the region clip hides anything
+                    // beyond it anyway, and stopping there keeps the bar's height
+                    // bounded (a held bar is never removed, so an unclamped edge
+                    // would grow without limit).
+                    if (reverse)
+                        bar.BottomY = Mathf.Min(regionBottom, bar.BottomY + speed * dt);
+                    else
+                        bar.TopY = Mathf.Max(regionTop, bar.TopY - speed * dt);
                 }
                 if (bar.Held && !pressed)
                     bar.Held = false;                    // just released: start translating
                 if (!bar.Held)
                 {
-                    // Released: the whole bar keeps moving up at the same speed.
-                    bar.TopY -= speed * dt;
-                    bar.BottomY -= speed * dt;
+                    // Released: the whole bar keeps moving at the same speed.
+                    float delta = reverse ? speed * dt : -speed * dt;
+                    bar.TopY += delta;
+                    bar.BottomY += delta;
                 }
-                if (bar.BottomY <= regionTop)
-                    continue;                            // fully above the region: gone
+                if (reverse ? bar.TopY >= regionBottom : bar.BottomY <= regionTop)
+                    continue;                            // fully outside the region: gone
                 kept.Add(bar);
             }
             rain.Bars.Clear();
@@ -265,17 +297,25 @@ namespace TwilightInputOverlay
             if (!s.RainingEnabled || !s.ShowHud || s.Rows == null || s.Rows.Count == 0)
                 return;
 
+            bool reverse = s.RainingReverse;
+            // If the user toggled Reverse during this frame's UI pass, wait for
+            // Update() to clear and rebuild _rains before drawing in the new region.
+            if (reverse != _wasReverse)
+                return;
+
             // Same layout math as InputHud.OnGUI: keep in sync.
             float cell = Mathf.Max(8f, 56f * s.Scale);
             float spacing = Mathf.Max(0f, s.Spacing * s.Scale);
             float blockHeight = s.Rows.Count * cell + (s.Rows.Count - 1) * spacing;
-            float rowY = Screen.height - s.OffsetY - blockHeight;
+            float blockTop = Screen.height - s.OffsetY - blockHeight;
+            float blockBottom = Screen.height - s.OffsetY;
 
-            var row = s.Rows[0];
+            var row = reverse ? s.Rows[s.Rows.Count - 1] : s.Rows[0];
             float rowWidth = RowWidth(row, cell, spacing);
             float regionHeight = Mathf.Max(1f, s.RainingHeight * s.Scale);
-            float regionBottom = rowY - Mathf.Max(0f, s.RainingGap * s.Scale);
-            var region = new Rect(s.OffsetX, regionBottom - regionHeight, rowWidth, regionHeight);
+            float gapPx = Mathf.Max(0f, s.RainingGap * s.Scale);
+            float regionTop = reverse ? blockBottom + gapPx : blockTop - gapPx - regionHeight;
+            var region = new Rect(s.OffsetX, regionTop, rowWidth, regionHeight);
             if (region.width <= 0f || region.height <= 0f)
                 return;
 

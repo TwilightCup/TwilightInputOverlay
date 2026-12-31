@@ -242,7 +242,7 @@ namespace TwilightInputOverlay
             ColorRow(loc, "PANEL_CURSOR_COLOR", s.CursorColor, c => s.CursorColor = c);
         }
 
-        // ── Sub-page: Raining Keys (bars rising from the first row) ──
+        // ── Sub-page: Raining Keys (bars rising from the first row, or scrolling down from the last row when reversed) ──
         private static void DrawRainingKeysPage(LocalizationService loc, ConfigService cfg)
         {
             var s = cfg.Settings;
@@ -254,10 +254,11 @@ namespace TwilightInputOverlay
             }
 
             Section(loc.Get("PANEL_RAINING"));
-            GUILayout.Label(loc.Get("SETTINGS_RAINING_HINT"), PanelStyles.Small);
+            GUILayout.Label(loc.Get(s.RainingReverse ? "SETTINGS_RAINING_HINT_REVERSE" : "SETTINGS_RAINING_HINT"), PanelStyles.Small);
             s.RainingEnabled = Toggle(loc.Get("SETTINGS_RAINING_ENABLED"), s.RainingEnabled);
+            s.RainingReverse = Toggle(loc.Get("SETTINGS_RAINING_REVERSE"), s.RainingReverse);
             s.RainingHeight = IntFieldRow(loc.Get("SETTINGS_RAINING_HEIGHT"), s.RainingHeight, "raining:height", 1, 500);
-            s.RainingGap = IntFieldRow(loc.Get("SETTINGS_RAINING_GAP"), s.RainingGap, "raining:gap", 0, 200);
+            s.RainingGap = IntFieldRow(loc.Get(s.RainingReverse ? "SETTINGS_RAINING_GAP_REVERSE" : "SETTINGS_RAINING_GAP"), s.RainingGap, "raining:gap", 0, 200);
             s.RainingSpeed = IntFieldRow(loc.Get("SETTINGS_RAINING_SPEED"), s.RainingSpeed, "raining:speed", 1, 1000);
             s.RainingWidth = Mathf.Max(0f, FloatFieldRow(loc.Get("SETTINGS_RAINING_WIDTH"), s.RainingWidth, "0.##"));
             s.RainingRadius = Mathf.Max(0f, SliderRow(loc.Get("SETTINGS_RAINING_RADIUS"), s.RainingRadius, 0f, 24f));

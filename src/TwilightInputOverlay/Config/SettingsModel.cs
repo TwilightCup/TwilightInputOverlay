@@ -156,14 +156,18 @@ namespace TwilightInputOverlay
 
         // Raining Keys: bars rise from the top of the first-row keys into a
         // rectangular region above them (width = first-row width, height =
-        // RainingHeight, its bottom edge sits RainingGap above the key tops).
-        // While a key is held the bar's top extends upward at RainingSpeed;
-        // after release the whole bar keeps translating up until its bottom
-        // passes the region's top edge, then it disappears. All these values
-        // are HUD-space and scale with Scale, like spacing / corner radius.
+        // RainingHeight, its bottom edge sits RainingGap above the key tops),
+        // or — when RainingReverse is enabled — scroll downward from the bottom
+        // of the last-row keys into a region below them (its top edge sits
+        // RainingGap below the key bottoms). While a key is held the bar's
+        // leading edge extends at RainingSpeed; after release the whole bar
+        // keeps translating until it leaves the region, then it disappears. All
+        // these values are HUD-space and scale with Scale, like spacing /
+        // corner radius.
         public bool RainingEnabled = false;
+        public bool RainingReverse = false;
         public int RainingHeight = 160;   // region height (HUD units)
-        public int RainingGap = 0;        // region bottom edge vs key tops (HUD units)
+        public int RainingGap = 0;        // region edge vs key edge (HUD units)
         public int RainingSpeed = 200;    // flow speed (HUD units / second)
         public float RainingWidth = 0f;      // 0 = match the key's own width
         public float RainingRadius = 0f;     // bar corner radius (HUD units); 0 = square
@@ -375,6 +379,7 @@ namespace TwilightInputOverlay
                     case "trail_response": TrailResponse = Mathf.Max(0f, ParseFloat(value, TrailResponse)); break;
                     case "cursor_color": CursorColor = ColorUtil.ParseColor(value, CursorColor); break;
                     case "raining_enabled": RainingEnabled = ParseBool(value, RainingEnabled); break;
+                    case "raining_reverse": RainingReverse = ParseBool(value, RainingReverse); break;
                     case "raining_height": RainingHeight = Mathf.Max(1, ParseInt(value, RainingHeight)); break;
                     case "raining_gap": RainingGap = Mathf.Max(0, ParseInt(value, RainingGap)); break;
                     case "raining_speed": RainingSpeed = Mathf.Max(0, ParseInt(value, RainingSpeed)); break;
@@ -482,6 +487,7 @@ namespace TwilightInputOverlay
                 ["trail_response"] = TrailResponse.ToString("0.###", CultureInfo.InvariantCulture),
                 ["cursor_color"] = ColorUtil.ToHex(CursorColor),
                 ["raining_enabled"] = RainingEnabled ? "true" : "false",
+                ["raining_reverse"] = RainingReverse ? "true" : "false",
                 ["raining_height"] = RainingHeight.ToString(CultureInfo.InvariantCulture),
                 ["raining_gap"] = RainingGap.ToString(CultureInfo.InvariantCulture),
                 ["raining_speed"] = RainingSpeed.ToString(CultureInfo.InvariantCulture),
