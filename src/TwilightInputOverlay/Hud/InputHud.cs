@@ -6,13 +6,17 @@ namespace TwilightInputOverlay
     /// <summary>
     /// Draws the input-overlay HUD from the customizable key layout
     /// (<see cref="SettingsModel.Rows"/>): rows stack top to bottom, keys run
-    /// left to right, all anchored to the bottom-left of the screen. A key of
+    /// left to right, all anchored to the bottom-left of the screen. When
+    /// <see cref="SettingsModel.VerticalLayout"/> is enabled, the grid is
+    /// rotated 90° counter-clockwise (rows stack left to right as columns, keys
+    /// run bottom to top within each column, bottom-aligned to the bottom-left
+    /// anchor, dual keys split bottom/top, and labels stay upright). A key of
     /// width 1 is one grid cell; a wider key spans
-    /// <c>width * cell + (width - 1) * spacing</c> so it absorbs the internal
-    /// gaps like the classic jump/space key. A width-1 key with
-    /// <see cref="KeyEntry.Dual"/> renders as two half-width labels sharing one
-    /// cell (like the old left/right hand key), and a
-    /// <see cref="KeyEntry.Blank"/> key reserves its width without drawing or
+    /// <c>width * cell + (width - 1) * spacing</c> along the row axis so it
+    /// absorbs the internal gaps like the classic jump/space key. A width-1 key
+    /// with <see cref="KeyEntry.Dual"/> renders as two half-sized labels
+    /// sharing one cell (like the old left/right hand key), and a
+    /// <see cref="KeyEntry.Blank"/> key reserves its span without drawing or
     /// reading input. Each key fades between the idle and pressed styles; the
     /// fade speed comes from <see cref="SettingsModel.FadeSpeed"/>.
     /// </summary>
@@ -117,11 +121,22 @@ namespace TwilightInputOverlay
 
             // Bottom-left anchored: (OffsetX, OffsetY) from the bottom-left corner.
             float x = s.OffsetX;
-            float blockHeight = rows.Count * cell + (rows.Count - 1) * spacing;
-            float y = Screen.height - s.OffsetY - blockHeight;
+            if (s.VerticalLayout)
+            {
+                // 90° CCW rotation: rows become columns left-to-right, and keys
+                // within each column run bottom-to-top from the bottom anchor.
+                float bottomY = Screen.height - s.OffsetY;
+                for (int r = 0; r < rows.Count; r++)
+                    DrawColumn(rows[r], x + r * (cell + spacing), bottomY, cell, spacing, radius, borderWidth, s.ShowKeyText);
+            }
+            else
+            {
+                float blockHeight = rows.Count * cell + (rows.Count - 1) * spacing;
+                float y = Screen.height - s.OffsetY - blockHeight;
 
-            for (int r = 0; r < rows.Count; r++)
-                DrawRow(rows[r], x, y + r * (cell + spacing), cell, spacing, radius, borderWidth, s.ShowKeyText);
+                for (int r = 0; r < rows.Count; r++)
+                    DrawRow(rows[r], x, y + r * (cell + spacing), cell, spacing, radius, borderWidth, s.ShowKeyText);
+            }
         }
 
         private void DrawRow(KeyRow row, float x, float y, float cell,
@@ -143,13 +158,37 @@ namespace TwilightInputOverlay
 
                 var rect = new Rect(cx, y, w, cell);
                 if (e.Width == 1 && e.Dual)
-                    DrawDualKey(e, rect, cell, radius, borderWidth, showText);
+                    DrawDualKey(e, rect, cell, radius, borderWidth, showText, vertical: false);
                 else
                     DrawKey(e, rect, cell, radius, borderWidth, showText);
 
                 cx += w;
                 if (i < row.Keys.Count - 1)
                     cx += spacing;
+            }
+        }
+
+        private void DrawColumn(KeyRow row, float x, float bottomY, float cell,
+            float spacing, float radius, int borderWidth, bool showText)
+        {
+            float cy = bottomY;
+            for (int i = 0; i < row.Keys.Count; i++)
+            {
+                var e = row.Keys[i];
+                float h = KeyWidth(e, cell, spacing);
+                cy -= h;
+
+                if (!e.Blank)
+                {
+                    var rect = new Rect(x, cy, cell, h);
+                    if (e.Width == 1 && e.Dual)
+                        DrawDualKey(e, rect, cell, radius, borderWidth, showText, vertical: true);
+                    else
+                        DrawKey(e, rect, cell, radius, borderWidth, showText);
+                }
+
+                if (i < row.Keys.Count - 1)
+                    cy -= spacing;
             }
         }
 
@@ -181,17 +220,18 @@ namespace TwilightInputOverlay
                 DrawText(rect, e.Label, style.Text, cell, s.KeyTextOffsetX * s.Scale, s.KeyTextOffsetY * s.Scale);
         }
 
-        private void DrawDualKey(KeyEntry e, Rect rect, float cell, float radius, int borderWidth, bool showText)
+        private void DrawDualKey(KeyEntry e, Rect rect, float cell, float radius,
+            int borderWidth, bool showText, bool vertical)
         {
             var s = ConfigService.Instance.Settings;
-            float leftT = GetFade(FadeSlot(e, 0));
-            float rightT = GetFade(FadeSlot(e, 1));
-            var leftStyle = LerpStyle(s.Idle, s.Pressed, leftT);
-            var rightStyle = LerpStyle(s.Idle, s.Pressed, rightT);
+            float firstT = GetFade(FadeSlot(e, 0));
+            float secondT = GetFade(FadeSlot(e, 1));
+            var firstStyle = LerpStyle(s.Idle, s.Pressed, firstT);
+            var secondStyle = LerpStyle(s.Idle, s.Pressed, secondT);
 
             // The shared border follows the more-pressed half, matching the old
             // OR semantics while still animating smoothly.
-            var borderStyle = LerpStyle(s.Idle, s.Pressed, Mathf.Max(leftT, rightT));
+            var borderStyle = LerpStyle(s.Idle, s.Pressed, Mathf.Max(firstT, secondT));
 
             int tw = Mathf.Max(1, Mathf.RoundToInt(rect.width));
             int th = Mathf.Max(1, Mathf.RoundToInt(rect.height));
@@ -199,21 +239,35 @@ namespace TwilightInputOverlay
 
             Color prev = GUI.color;
             GUI.color = Color.white;
-            GUI.DrawTexture(rect, RoundedRectTextureCache.GetSplitFill(tw, th, rad, leftStyle.Fill, rightStyle.Fill));
+            GUI.DrawTexture(rect, RoundedRectTextureCache.GetSplitFill(tw, th, rad, firstStyle.Fill, secondStyle.Fill, vertical));
             GUI.color = borderStyle.Border;
             GUI.DrawTexture(rect, RoundedRectTextureCache.GetBorderMask(tw, th, rad, borderWidth));
             GUI.color = prev;
 
             if (showText)
             {
-                var leftRect = new Rect(rect.x, rect.y, rect.width * 0.5f, rect.height);
-                var rightRect = new Rect(rect.x + rect.width * 0.5f, rect.y, rect.width * 0.5f, rect.height);
+                // Horizontal: Key1 on left, Key2 on right.
+                // Vertical (90° CCW): Key1 on bottom, Key2 on top.
+                Rect firstRect;
+                Rect secondRect;
+                if (vertical)
+                {
+                    float halfH = rect.height * 0.5f;
+                    firstRect = new Rect(rect.x, rect.y + halfH, rect.width, halfH);
+                    secondRect = new Rect(rect.x, rect.y, rect.width, halfH);
+                }
+                else
+                {
+                    float halfW = rect.width * 0.5f;
+                    firstRect = new Rect(rect.x, rect.y, halfW, rect.height);
+                    secondRect = new Rect(rect.x + halfW, rect.y, halfW, rect.height);
+                }
                 float ox = s.KeyTextOffsetX * s.Scale;
                 float oy = s.KeyTextOffsetY * s.Scale;
                 if (!string.IsNullOrEmpty(e.Label))
-                    DrawText(leftRect, e.Label, leftStyle.Text, cell, ox, oy);
+                    DrawText(firstRect, e.Label, firstStyle.Text, cell, ox, oy);
                 if (!string.IsNullOrEmpty(e.Label2))
-                    DrawText(rightRect, e.Label2, rightStyle.Text, cell, ox, oy);
+                    DrawText(secondRect, e.Label2, secondStyle.Text, cell, ox, oy);
             }
         }
 

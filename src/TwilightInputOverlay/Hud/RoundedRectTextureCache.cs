@@ -27,8 +27,9 @@ namespace TwilightInputOverlay
             public int Width;
             public int Height;
             public int Radius;
-            public uint LeftFill;
-            public uint RightFill;
+            public uint FirstFill;
+            public uint SecondFill;
+            public bool Vertical;
         }
 
         private struct BorderMaskKey
@@ -39,14 +40,16 @@ namespace TwilightInputOverlay
             public int BorderWidth;
         }
 
-        // One rounded "end" of a bar: width x radius with the corners of only
-        // one edge rounded. Used by RainingKeysOverlay so a growing bar never
-        // re-bakes a full-size texture every frame (see BuildEndCap).
+        // One rounded "end" of a bar: either width x radius (top/bottom cap for
+        // vertical bars) or radius x height (left/right cap for horizontal bars
+        // in Vertical Layout). Used by RainingKeysOverlay so a growing bar never
+        // re-bakes a full-size texture every frame.
         private struct EndCapKey
         {
-            public int Width;
+            public int Span;
             public int Radius;
-            public bool Top;
+            public bool Horizontal; // false = top/bottom cap; true = left/right cap
+            public bool StartEdge;  // top (when vertical) or left (when horizontal)
         }
 
         private static readonly Dictionary<FillMaskKey, Texture2D> FillMaskCache = new Dictionary<FillMaskKey, Texture2D>();
@@ -89,7 +92,15 @@ namespace TwilightInputOverlay
             return tex;
         }
 
-        public static Texture2D GetSplitFill(int width, int height, int radius, Color leftFill, Color rightFill)
+        /// <summary>
+        /// Dual-key split fill. When <paramref name="vertical"/> is false,
+        /// <paramref name="firstFill"/> occupies the left half and
+        /// <paramref name="secondFill"/> the right half. When true (90° CCW
+        /// vertical layout), <paramref name="firstFill"/> occupies the bottom
+        /// half and <paramref name="secondFill"/> the top half.
+        /// </summary>
+        public static Texture2D GetSplitFill(int width, int height, int radius,
+            Color firstFill, Color secondFill, bool vertical = false)
         {
             width = Mathf.Max(1, width);
             height = Mathf.Max(1, height);
@@ -100,8 +111,9 @@ namespace TwilightInputOverlay
                 Width = width,
                 Height = height,
                 Radius = radius,
-                LeftFill = Pack(leftFill),
-                RightFill = Pack(rightFill),
+                FirstFill = Pack(firstFill),
+                SecondFill = Pack(secondFill),
+                Vertical = vertical,
             };
             Texture2D tex;
             if (SplitFillCache.TryGetValue(key, out tex))
@@ -109,7 +121,7 @@ namespace TwilightInputOverlay
 
             if (SplitFillCache.Count > 64)
                 SplitFillCache.Clear();
-            tex = BuildSplitFill(width, height, radius, leftFill, rightFill);
+            tex = BuildSplitFill(width, height, radius, firstFill, secondFill, vertical);
             SplitFillCache[key] = tex;
             return tex;
         }
@@ -140,20 +152,21 @@ namespace TwilightInputOverlay
             return tex;
         }
 
-        /// <summary>White rounded end cap for a bar: <paramref name="width"/> x
-        /// <paramref name="radius"/> pixels with the corners of one edge rounded
-        /// and the opposite edge straight. The top and bottom caps of a bar are
-        /// built from the same reference shape so they tile with a plain middle
-        /// band into an exact rounded rectangle — see
-        /// RainingKeysOverlay.DrawBars. The cap is baked once per width/radius,
-        /// so a bar whose height changes every frame never re-bakes.</summary>
+        /// <summary>White rounded end cap for a vertical bar:
+        /// <paramref name="width"/> x <paramref name="radius"/> pixels with the
+        /// corners of the top or bottom edge rounded and the opposite edge
+        /// straight. The top and bottom caps of a bar are built from the same
+        /// reference shape so they tile with a plain middle band into an exact
+        /// rounded rectangle — see RainingKeysOverlay.DrawVerticalBars. The cap
+        /// is baked once per width/radius, so a bar whose height changes every
+        /// frame never re-bakes.</summary>
         public static Texture2D GetEndCap(int width, int radius, bool top)
         {
             EndCapCalls++;
             width = Mathf.Max(1, width);
             radius = Mathf.Max(0, Mathf.Min(radius, width / 2));
 
-            var key = new EndCapKey { Width = width, Radius = radius, Top = top };
+            var key = new EndCapKey { Span = width, Radius = radius, Horizontal = false, StartEdge = top };
             Texture2D tex;
             if (EndCapCache.TryGetValue(key, out tex))
                 return tex;
@@ -161,6 +174,30 @@ namespace TwilightInputOverlay
             if (EndCapCache.Count > 64)
                 EndCapCache.Clear();
             tex = BuildEndCap(width, radius, top);
+            EndCapBakes++;
+            EndCapCache[key] = tex;
+            return tex;
+        }
+
+        /// <summary>White rounded end cap for a horizontal bar (Vertical Layout):
+        /// <paramref name="radius"/> x <paramref name="height"/> pixels with the
+        /// corners of the left or right edge rounded and the opposite edge
+        /// straight. Tiles with a plain middle band into an exact rounded
+        /// rectangle without re-baking as the bar's length changes.</summary>
+        public static Texture2D GetHorizontalEndCap(int height, int radius, bool left)
+        {
+            EndCapCalls++;
+            height = Mathf.Max(1, height);
+            radius = Mathf.Max(0, Mathf.Min(radius, height / 2));
+
+            var key = new EndCapKey { Span = height, Radius = radius, Horizontal = true, StartEdge = left };
+            Texture2D tex;
+            if (EndCapCache.TryGetValue(key, out tex))
+                return tex;
+
+            if (EndCapCache.Count > 64)
+                EndCapCache.Clear();
+            tex = BuildHorizontalEndCap(height, radius, left);
             EndCapBakes++;
             EndCapCache[key] = tex;
             return tex;
@@ -194,25 +231,31 @@ namespace TwilightInputOverlay
             return tex;
         }
 
-        private static Texture2D BuildSplitFill(int width, int height, int radius, Color leftFill, Color rightFill)
+        private static Texture2D BuildSplitFill(int width, int height, int radius,
+            Color firstFill, Color secondFill, bool vertical)
         {
             var tex = new Texture2D(width, height, TextureFormat.ARGB32, false);
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.filterMode = FilterMode.Bilinear;
 
-            float mid = width * 0.5f;
+            float mid = (vertical ? height : width) * 0.5f;
             var pixels = new Color32[width * height];
             for (int y = 0; y < height; y++)
             {
+                float py = y + 0.5f;
                 for (int x = 0; x < width; x++)
                 {
                     float px = x + 0.5f;
                     float coverage;
-                    bool inside = ShapeCoverage(px, y + 0.5f, width, height, radius, out coverage);
+                    bool inside = ShapeCoverage(px, py, width, height, radius, out coverage);
                     Color c = new Color(0f, 0f, 0f, 0f);
                     if (inside)
                     {
-                        c = px < mid ? leftFill : rightFill;
+                        // In IMGUI, texture row y=0 renders at the bottom of the
+                        // drawn rect, so py < mid maps to the bottom half (Key1
+                        // under 90° CCW rotation) and py >= mid to the top half.
+                        bool isFirst = vertical ? (py < mid) : (px < mid);
+                        c = isFirst ? firstFill : secondFill;
                         c.a *= coverage;
                     }
                     pixels[y * width + x] = c;
@@ -290,6 +333,36 @@ namespace TwilightInputOverlay
                     float coverage;
                     bool inside = ShapeCoverage(x + 0.5f, fy + 0.5f, width, refHeight, radius, out coverage);
                     pixels[y * width + x] = new Color(1f, 1f, 1f, inside ? coverage : 0f);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        /// <summary>The left or right half of a 2*radius-wide rounded rect:
+        /// x=0 renders at the left of the drawn rect in IMGUI and the shape is
+        /// vertically symmetric, so left samples [0, radius) and right samples
+        /// [radius, 2*radius) directly.</summary>
+        private static Texture2D BuildHorizontalEndCap(int height, int radius, bool left)
+        {
+            int capW = Mathf.Max(1, radius);
+            var tex = new Texture2D(capW, height, TextureFormat.ARGB32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            int refWidth = 2 * radius;
+            var pixels = new Color32[capW * height];
+            for (int y = 0; y < height; y++)
+            {
+                float py = y + 0.5f;
+                for (int x = 0; x < radius; x++)
+                {
+                    int fx = left ? x : (radius + x);
+                    float coverage;
+                    bool inside = ShapeCoverage(fx + 0.5f, py, refWidth, height, radius, out coverage);
+                    pixels[y * capW + x] = new Color(1f, 1f, 1f, inside ? coverage : 0f);
                 }
             }
 

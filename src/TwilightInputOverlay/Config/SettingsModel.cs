@@ -96,10 +96,20 @@ namespace TwilightInputOverlay
 
         /// <summary>
         /// The customizable HUD layout: rows top-to-bottom, keys left-to-right.
-        /// Falls back to the fixed classic layout (play dead / forward / hands,
-        /// movement, jump) when the config has no row sections.
+        /// When <see cref="VerticalLayout"/> is enabled, the grid is rotated
+        /// 90° counter-clockwise (rows stack left-to-right as columns, keys run
+        /// bottom-to-top within each column, bottom-aligned to the bottom-left
+        /// anchor). Falls back to the fixed classic layout (play dead / forward
+        /// / hands, movement, jump) when the config has no row sections.
         /// </summary>
         public List<KeyRow> Rows = new List<KeyRow>();
+
+        /// <summary>
+        /// Rotate the key grid 90° counter-clockwise (rows become columns
+        /// left-to-right, keys run bottom-to-top, dual keys split bottom/top,
+        /// Raining Keys scrolls left from row 0 or right from the last row).
+        /// </summary>
+        public bool VerticalLayout = false;
 
         public bool ShowHud = true;
         public bool ShowKeyText = true;
@@ -205,6 +215,7 @@ namespace TwilightInputOverlay
             // Idempotent: Rows are rebuilt from the file below, so a preset
             // load can call Load() again without stale rows/keys surviving.
             Rows.Clear();
+            VerticalLayout = false;
 
             int rowCount = -1;      // -1 = not specified by the file
             bool sawRowSection = false;
@@ -353,6 +364,7 @@ namespace TwilightInputOverlay
                 switch (key)
                 {
                     case "show_hud": ShowHud = ParseBool(value, ShowHud); break;
+                    case "vertical_layout": VerticalLayout = ParseBool(value, VerticalLayout); break;
                     case "show_key_text": ShowKeyText = ParseBool(value, ShowKeyText); break;
                     case "key_text_size": KeyTextSize = Mathf.Clamp(ParseFloat(value, KeyTextSize), 0.1f, 1.5f); break;
                     case "key_text_offset_x": KeyTextOffsetX = ParseFloat(value, KeyTextOffsetX); break;
@@ -461,6 +473,7 @@ namespace TwilightInputOverlay
             var main = new Dictionary<string, string>
             {
                 ["show_hud"] = ShowHud ? "true" : "false",
+                ["vertical_layout"] = VerticalLayout ? "true" : "false",
                 ["show_key_text"] = ShowKeyText ? "true" : "false",
                 ["key_text_size"] = KeyTextSize.ToString("0.###", CultureInfo.InvariantCulture),
                 ["key_text_offset_x"] = KeyTextOffsetX.ToString("0.###", CultureInfo.InvariantCulture),

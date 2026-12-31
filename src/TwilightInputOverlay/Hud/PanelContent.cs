@@ -254,11 +254,17 @@ namespace TwilightInputOverlay
             }
 
             Section(loc.Get("PANEL_RAINING"));
-            GUILayout.Label(loc.Get(s.RainingReverse ? "SETTINGS_RAINING_HINT_REVERSE" : "SETTINGS_RAINING_HINT"), PanelStyles.Small);
+            string hintKey = s.VerticalLayout
+                ? (s.RainingReverse ? "SETTINGS_RAINING_HINT_VERTICAL_REVERSE" : "SETTINGS_RAINING_HINT_VERTICAL")
+                : (s.RainingReverse ? "SETTINGS_RAINING_HINT_REVERSE" : "SETTINGS_RAINING_HINT");
+            string gapKey = s.VerticalLayout
+                ? (s.RainingReverse ? "SETTINGS_RAINING_GAP_VERTICAL_REVERSE" : "SETTINGS_RAINING_GAP_VERTICAL")
+                : (s.RainingReverse ? "SETTINGS_RAINING_GAP_REVERSE" : "SETTINGS_RAINING_GAP");
+            GUILayout.Label(loc.Get(hintKey), PanelStyles.Small);
             s.RainingEnabled = Toggle(loc.Get("SETTINGS_RAINING_ENABLED"), s.RainingEnabled);
             s.RainingReverse = Toggle(loc.Get("SETTINGS_RAINING_REVERSE"), s.RainingReverse);
-            s.RainingHeight = IntFieldRow(loc.Get("SETTINGS_RAINING_HEIGHT"), s.RainingHeight, "raining:height", 1, 500);
-            s.RainingGap = IntFieldRow(loc.Get(s.RainingReverse ? "SETTINGS_RAINING_GAP_REVERSE" : "SETTINGS_RAINING_GAP"), s.RainingGap, "raining:gap", 0, 200);
+            s.RainingHeight = IntFieldRow(loc.Get(s.VerticalLayout ? "SETTINGS_RAINING_HEIGHT_VERTICAL" : "SETTINGS_RAINING_HEIGHT"), s.RainingHeight, "raining:height", 1, 500);
+            s.RainingGap = IntFieldRow(loc.Get(gapKey), s.RainingGap, "raining:gap", 0, 200);
             s.RainingSpeed = IntFieldRow(loc.Get("SETTINGS_RAINING_SPEED"), s.RainingSpeed, "raining:speed", 1, 1000);
             s.RainingWidth = Mathf.Max(0f, FloatFieldRow(loc.Get("SETTINGS_RAINING_WIDTH"), s.RainingWidth, "0.##"));
             s.RainingRadius = Mathf.Max(0f, SliderRow(loc.Get("SETTINGS_RAINING_RADIUS"), s.RainingRadius, 0f, 24f));
@@ -276,8 +282,11 @@ namespace TwilightInputOverlay
                 return;
             }
 
+            Section(loc.Get("TAB_KEY_LAYOUT"));
+            s.VerticalLayout = Toggle(loc.Get("KEY_LAYOUT_VERTICAL"), s.VerticalLayout);
+
             Section(loc.Get("KEY_LAYOUT_ROWS"));
-            GUILayout.Label(loc.Get("KEY_LAYOUT_HINT"), PanelStyles.Small);
+            GUILayout.Label(loc.Get(s.VerticalLayout ? "KEY_LAYOUT_HINT_VERTICAL" : "KEY_LAYOUT_HINT"), PanelStyles.Small);
 
             for (int i = 0; i < s.Rows.Count; i++)
             {

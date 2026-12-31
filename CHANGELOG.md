@@ -5,6 +5,7 @@
 - **Release Date**: *Unreleased*
 - **Highlights**: Placeholder
 - **Details**:
+  - Added a **Vertical Layout** option at the top of the Key Layout settings page: when enabled, the key grid rotates 90° counter-clockwise (rows stack left to right as columns, keys run bottom to top, dual keys split bottom/top, and labels stay upright), and Raining Keys rotates with it (scrolling left from the leftmost column, or right from the rightmost column when Reverse Raining Keys is enabled).
   - Added a **Reverse Raining Keys** option on the Raining Keys settings page: when enabled, bars originate from the bottom row of the key layout and scroll downward below the keys instead of rising above the top row.
 - **Contributors**: Placeholder
 
